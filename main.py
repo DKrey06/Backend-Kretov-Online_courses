@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from models import CourseCreate, CourseUpdate, CourseResponse, EnrollmentCreate, EnrollmentResponse
 from models import UserCreate, UserResponse
-from auth import get_password_hash, get_current_user
+from auth import get_password_hash, get_current_user, verify_password, create_access_token
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -56,6 +56,25 @@ def register(user: UserCreate):
     cur.close()
     conn.close()
     return {"id": new_id, "username": user.username}
+
+@app.post("/auth/login")
+def login(user: UserCreate):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT id, username, hashed_password FROM users WHERE username = %s", (user.username,))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+
+    if not row or not verify_password(user.password, row[2]):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Неверное имя пользователя или пароль",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+
+    token = create_access_token(user_id=row[0], username=row[1])
+    return {"access_token": token}
 
 @app.get("/auth/me", response_model=UserResponse)
 def get_me(current_user: dict = Depends(get_current_user)):

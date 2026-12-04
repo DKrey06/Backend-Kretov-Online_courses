@@ -31,9 +31,9 @@
   },
   "stats_path": "/api/courses/stats",
   "auth": {
-    "scheme": "basic",
+    "scheme": "bearer",
     "register_path": "/auth/register",
-    "login_path": "/auth/me",
+    "login_path": "/auth/login",
     "me_path": "/auth/me",
     "login_field": "username",
     "password_field": "password",
