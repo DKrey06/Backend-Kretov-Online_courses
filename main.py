@@ -4,7 +4,10 @@ from typing import List, Optional
 
 from models import CourseCreate, CourseUpdate, CourseResponse, EnrollmentCreate, EnrollmentResponse
 from models import UserCreate, UserResponse
-from auth import get_password_hash, get_current_user, verify_password, create_access_token
+from auth import (
+    get_password_hash, get_current_user, verify_password, create_access_token,
+    check_rate_limit, record_failed_attempt, clear_failed_attempts
+)
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -19,6 +22,24 @@ app = FastAPI(title="API Онлайн-курсов")
 @app.on_event("startup")
 def on_startup():
     init_db()
+    seed_admin()
+
+def seed_admin():
+    import os
+    admin_username = os.getenv("ADMIN_USERNAME", "admin")
+    admin_password = os.getenv("ADMIN_PASSWORD", "admin-test-pass")
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT id FROM users WHERE username = %s", (admin_username,))
+    if not cur.fetchone():
+        hashed = get_password_hash(admin_password)
+        cur.execute(
+            "INSERT INTO users (username, hashed_password, role) VALUES (%s, %s, 'admin')",
+            (admin_username, hashed)
+        )
+        conn.commit()
+    cur.close()
+    conn.close()
 
 #Для логов
 @app.middleware("http")
@@ -48,31 +69,36 @@ def register(user: UserCreate):
         
     hashed = get_password_hash(user.password)
     cur.execute(
-        "INSERT INTO users (username, hashed_password) VALUES (%s, %s) RETURNING id",
+        "INSERT INTO users (username, hashed_password, role) VALUES (%s, %s, 'user') RETURNING id, role",
         (user.username, hashed)
     )
-    new_id = cur.fetchone()[0]
+    row = cur.fetchone()
+    new_id, role = row[0], row[1]
     conn.commit()
     cur.close()
     conn.close()
-    return {"id": new_id, "username": user.username}
+    return {"id": new_id, "username": user.username, "role": role}
 
 @app.post("/auth/login")
 def login(user: UserCreate):
+    check_rate_limit(user.username)
+    
     conn = get_db_connection()
     cur = conn.cursor()
-    cur.execute("SELECT id, username, hashed_password FROM users WHERE username = %s", (user.username,))
+    cur.execute("SELECT id, username, hashed_password, role FROM users WHERE username = %s", (user.username,))
     row = cur.fetchone()
     cur.close()
     conn.close()
 
     if not row or not verify_password(user.password, row[2]):
+        record_failed_attempt(user.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Неверное имя пользователя или пароль",
             headers={"WWW-Authenticate": "Basic"},
         )
 
+    clear_failed_attempts(user.username)
     token = create_access_token(user_id=row[0], username=row[1])
     return {"access_token": token}
 
@@ -183,7 +209,7 @@ def update_course_put(course_id: int, course_data: CourseCreate, current_user: d
         cur.close()
         conn.close()
         raise HTTPException(status_code=404, detail="Курс не найден")
-    if row[0] != current_user["id"]:
+    if row[0] != current_user["id"] and current_user.get("role") != "admin":
         cur.close()
         conn.close()
         raise HTTPException(status_code=403, detail="Нельзя изменять чужую запись")
@@ -200,7 +226,7 @@ def update_course_put(course_id: int, course_data: CourseCreate, current_user: d
     if not updated:
         raise HTTPException(status_code=404, detail="Курс не найден")
         
-    return {"id": course_id, "owner_id": current_user["id"], **course_data.model_dump()}
+    return {"id": course_id, "owner_id": row[0], **course_data.model_dump()}
 
 @app.patch("/api/courses/{course_id}", response_model=CourseResponse)
 def update_course_patch(course_id: int, course_update: CourseUpdate, current_user: dict = Depends(get_current_user)):
@@ -218,7 +244,7 @@ def update_course_patch(course_id: int, course_update: CourseUpdate, current_use
         cur.close()
         conn.close()
         raise HTTPException(status_code=404, detail="Курс не найден")
-    if row[0] != current_user["id"]:
+    if row[0] != current_user["id"] and current_user.get("role") != "admin":
         cur.close()
         conn.close()
         raise HTTPException(status_code=403, detail="Нельзя изменять чужую запись")
@@ -227,7 +253,7 @@ def update_course_patch(course_id: int, course_update: CourseUpdate, current_use
     values = list(update_data.values())
     values.append(course_id)
     
-    query = f"UPDATE courses SET {', '.join(set_clauses)} WHERE id = %s RETURNING id, title, teacher, seats"
+    query = f"UPDATE courses SET {', '.join(set_clauses)} WHERE id = %s RETURNING id, title, teacher, seats, owner_id"
     
     cur.execute(query, tuple(values))
     updated = cur.fetchone()
@@ -238,7 +264,7 @@ def update_course_patch(course_id: int, course_update: CourseUpdate, current_use
     if not updated:
         raise HTTPException(status_code=404, detail="Курс не найден")
         
-    return {"id": updated[0], "title": updated[1], "teacher": updated[2], "seats": updated[3], "owner_id": current_user["id"]}
+    return {"id": updated[0], "title": updated[1], "teacher": updated[2], "seats": updated[3], "owner_id": updated[4]}
 
 @app.delete("/api/courses/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_course(course_id: int, current_user: dict = Depends(get_current_user)):
@@ -251,7 +277,7 @@ def delete_course(course_id: int, current_user: dict = Depends(get_current_user)
         cur.close()
         conn.close()
         raise HTTPException(status_code=404, detail="Курс не найден")
-    if row[0] != current_user["id"]:
+    if row[0] != current_user["id"] and current_user.get("role") != "admin":
         cur.close()
         conn.close()
         raise HTTPException(status_code=403, detail="Нельзя изменять чужую запись")
