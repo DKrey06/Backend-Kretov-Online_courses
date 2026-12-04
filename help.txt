@@ -4,6 +4,10 @@
 #Запуск сервера
 uvicorn main:app --reload
 
+#Запуск фронта на Vue
+cd frontend
+npm run dev
+
 #Чекер лаб
 backcheck --lab 1            # пункты лабы 1
 backcheck --lab 1 --stars    # пункты и звёздочки
@@ -11,6 +15,8 @@ backcheck --lab 2
 backcheck --lab 2 --stars 
 backcheck --lab 3
 backcheck --lab 3 --stars 
+backcheck --lab 4
+backcheck --lab 4 --stars 
 
 Ещё флаги:
 
