@@ -4,10 +4,13 @@
 
 @base = http://localhost:8000
 
+# Вставить сюда токен, полученный из логина (без кавычек)
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidXNlcm5hbWUiOiJ0ZXN0dXNlciIsImV4cCI6MTc5NjM2MjE5M30.JZ37Uu-ozpoO5BEFl75tSGqUhfB0p7ZdGgkkhUqM88c
+
 ### Сервис жив?
 GET {{base}}/health
 
-### Создать
+### Создать без авторизации — ожидать 401
 POST {{base}}/api/courses
 Content-Type: application/json
 
@@ -17,19 +20,19 @@ Content-Type: application/json
   "seats": 15 
 }
 
-### Список
+### Список без авторизации — работает
 GET {{base}}/api/courses
 
 ### Получить одну запись
 GET {{base}}/api/courses/10
 
-### Изменить частично
+### Изменить частично без авторизации — ожидать 401
 PATCH {{base}}/api/courses/7
 Content-Type: application/json
 
 { "seats": 17 }
 
-### Изменить полностью
+### Изменить полностью без авторизации — ожидать 401
 PUT {{base}}/api/courses/10
 Content-Type: application/json
 
@@ -39,25 +42,25 @@ Content-Type: application/json
   "seats": 10 
 }
 
-### Удалить
+### Удалить без авторизации — ожидать 401
 DELETE {{base}}/api/courses/12
 
-### После удаления должен быть 404
+### После удаления — ожидать 404
 GET {{base}}/api/courses/1
 
-### Сломанный JSON, должен быть 400
+### Сломанный JSON — ожидать 400
 POST {{base}}/api/courses
 Content-Type: application/json
 
 { "title":
 
-### Пустое обязательное поле, должен быть 400
+### Пустое обязательное поле — ожидать 400
 POST {{base}}/api/courses
 Content-Type: application/json
 
 { "title": "" }
 
-### Создать запись на курс
+### Создать запись на курс без авторизации — ожидать 401
 POST {{base}}/api/courses/10/enrollments
 Content-Type: application/json
 
@@ -76,5 +79,110 @@ Content-Type: application/json
 
 { "title": "'); DROP TABLE courses;--", "teacher": "Хакер", "seats": 0 }
 
-### Поиск по названию (без учета регистра)
+### Поиск по названию без учёта регистра
 GET {{base}}/api/courses?q=дифференциальные
+
+#ЛАБА 3: АВТОРИЗАЦИЯ (JWT)
+
+### Зарегистрировать нового пользователя
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "testuser",
+  "password": "secret123"
+}
+
+### Войти и получить JWT
+# Скопировать access_token из ответа и вставить в @token выше
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "testuser",
+  "password": "secret123"
+}
+
+### Получить свои данные по JWT
+GET {{base}}/auth/me
+Authorization: Bearer {{token}}
+
+### Создать курс с авторизацией
+POST {{base}}/api/courses
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "title": "Курс от testuser",
+  "teacher": "Петров",
+  "seats": 10
+}
+
+### Попытаться изменить чужой курс — ожидать 403
+# Заменить ID на курс, созданный другим пользователем
+PATCH {{base}}/api/courses/1
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{ "seats": 5 }
+
+### Проверить неверный пароль — ожидать 401 без подсказки
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "testuser",
+  "password": "wrongpassword"
+}
+
+### Проверить подделанный токен — ожидать 401
+GET {{base}}/auth/me
+Authorization: Bearer fake.token.here
+
+# ЛАБА 3: ВТОРАЯ ЗВЕЗДА (ADMIN + RATE LIMIT)
+
+### Войти под админом
+# Скопировать access_token из ответа и вставить в @admin_token ниже
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin-test-pass"
+}
+
+# Вставить сюда токен админа
+@admin_token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+### Админ создаёт курс
+POST {{base}}/api/courses
+Content-Type: application/json
+Authorization: Bearer {{admin_token}}
+
+{
+  "title": "Курс от админа",
+  "teacher": "Админ",
+  "seats": 10
+}
+
+### Админ меняет чужой курс — ожидать 200
+# Заменить ID на курс, созданный другим пользователем
+PATCH {{base}}/api/courses/1
+Content-Type: application/json
+Authorization: Bearer {{admin_token}}
+
+{ "seats": 50 }
+
+### Админ удаляет чужой курс — ожидать 204
+DELETE {{base}}/api/courses/2
+Authorization: Bearer {{admin_token}}
+
+### Проверить лимит попыток — ожидать 429
+# Отправить несколько раз подряд с неверным паролем
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "testuser",
+  "password": "wrongpassword"
+}
