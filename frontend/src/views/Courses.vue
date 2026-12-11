@@ -6,13 +6,17 @@ const API_URL = "http://localhost:8000";
 const router = useRouter();
 
 const courses = ref([]);
-const token = ref(localStorage.getItem("token"));
 const username = ref(localStorage.getItem("username"));
 const newCourse = ref({ title: "", teacher: "", seats: 10 });
 const message = ref({ text: "", type: "" });
 
 const editingId = ref(null);
 const editForm = ref({ title: "", teacher: "", seats: 0 });
+
+const getCsrfToken = () => {
+  const match = document.cookie.match(new RegExp("(^| )csrf_token=([^;]+)"));
+  return match ? match[2] : "";
+};
 
 const loadCourses = async () => {
   try {
@@ -31,8 +35,9 @@ const createCourse = async () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token.value}`,
+        "X-CSRF-Token": getCsrfToken(),
       },
+      credentials: "include",
       body: JSON.stringify(newCourse.value),
     });
 
@@ -71,8 +76,9 @@ const saveEdit = async (id) => {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token.value}`,
+        "X-CSRF-Token": getCsrfToken(),
       },
+      credentials: "include",
       body: JSON.stringify(editForm.value),
     });
 
@@ -94,7 +100,10 @@ const deleteCourse = async (id) => {
   try {
     const res = await fetch(`${API_URL}/api/courses/${id}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token.value}` },
+      headers: {
+        "X-CSRF-Token": getCsrfToken(),
+      },
+      credentials: "include",
     });
 
     if (res.status === 401) throw new Error("Сессия истекла");
@@ -109,8 +118,11 @@ const deleteCourse = async (id) => {
   }
 };
 
-const logout = () => {
-  localStorage.removeItem("token");
+const logout = async () => {
+  await fetch(`${API_URL}/auth/logout`, {
+    method: "POST",
+    credentials: "include",
+  });
   localStorage.removeItem("username");
   router.push("/");
 };
@@ -119,11 +131,16 @@ const showMessage = (text, type) => {
   message.value = { text, type };
 };
 
-onMounted(() => {
-  if (!token.value) {
+onMounted(async () => {
+  try {
+    const res = await fetch(`${API_URL}/auth/me`, { credentials: "include" });
+    if (res.status === 401) {
+      router.push("/");
+    } else {
+      loadCourses();
+    }
+  } catch {
     router.push("/");
-  } else {
-    loadCourses();
   }
 });
 </script>

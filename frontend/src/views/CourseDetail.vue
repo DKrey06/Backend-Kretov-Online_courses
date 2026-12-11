@@ -9,13 +9,17 @@ const router = useRouter();
 const courseId = route.params.id;
 const course = ref(null);
 const enrollments = ref([]);
-const token = ref(localStorage.getItem("token"));
 const newEnrollment = ref({
   student: "",
   email: "",
   enrolled_at: new Date().toISOString().split("T")[0],
 });
 const message = ref({ text: "", type: "" });
+
+const getCsrfToken = () => {
+  const match = document.cookie.match(new RegExp("(^| )csrf_token=([^;]+)"));
+  return match ? match[2] : "";
+};
 
 const loadData = async () => {
   try {
@@ -41,8 +45,9 @@ const addEnrollment = async () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token.value}`,
+        "X-CSRF-Token": getCsrfToken(),
       },
+      credentials: "include",
       body: JSON.stringify(newEnrollment.value),
     });
 
@@ -94,7 +99,7 @@ onMounted(loadData);
       </p>
     </div>
 
-    <div class="card" v-if="token">
+    <div class="card">
       <h3>Записаться на курс</h3>
       <div class="form-row">
         <input

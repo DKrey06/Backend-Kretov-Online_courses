@@ -12,12 +12,13 @@ const message = ref({ text: "", type: "" });
 
 const submit = async () => {
   message.value = { text: "", type: "" };
-  const endpoint = isLogin.value ? "/auth/login" : "/auth/register";
+  const endpoint = isLogin.value ? "/auth/session" : "/auth/register";
 
   try {
     const res = await fetch(`${API_URL}${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify({
         username: username.value,
         password: password.value,
@@ -35,10 +36,7 @@ const submit = async () => {
       );
     if (!res.ok) throw new Error("Ошибка авторизации");
 
-    const data = await res.json();
-
     if (isLogin.value) {
-      localStorage.setItem("token", data.access_token);
       localStorage.setItem("username", username.value);
       router.push("/courses");
     } else {
