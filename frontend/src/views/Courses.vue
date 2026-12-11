@@ -11,6 +11,9 @@ const username = ref(localStorage.getItem("username"));
 const newCourse = ref({ title: "", teacher: "", seats: 10 });
 const message = ref({ text: "", type: "" });
 
+const editingId = ref(null);
+const editForm = ref({ title: "", teacher: "", seats: 0 });
+
 const loadCourses = async () => {
   try {
     const res = await fetch(`${API_URL}/api/courses`);
@@ -42,6 +45,44 @@ const createCourse = async () => {
 
     showMessage("Курс создан!", "success");
     newCourse.value = { title: "", teacher: "", seats: 10 };
+    loadCourses();
+  } catch (e) {
+    showMessage(e.message, "error");
+  }
+};
+
+const startEdit = (course) => {
+  editingId.value = course.id;
+  editForm.value = {
+    title: course.title,
+    teacher: course.teacher,
+    seats: course.seats,
+  };
+};
+
+const cancelEdit = () => {
+  editingId.value = null;
+};
+
+const saveEdit = async (id) => {
+  message.value = { text: "", type: "" };
+  try {
+    const res = await fetch(`${API_URL}/api/courses/${id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token.value}`,
+      },
+      body: JSON.stringify(editForm.value),
+    });
+
+    if (res.status === 401) throw new Error("Сессия истекла");
+    if (res.status === 403) throw new Error("Вы не можете изменить чужой курс");
+    if (res.status === 400) throw new Error("Неверные данные");
+    if (!res.ok) throw new Error("Ошибка редактирования");
+
+    showMessage("Курс обновлён!", "success");
+    editingId.value = null;
     loadCourses();
   } catch (e) {
     showMessage(e.message, "error");
@@ -136,16 +177,56 @@ onMounted(() => {
 
     <div class="course-list">
       <div v-for="course in courses" :key="course.id" class="course-item">
-        <div class="course-info">
-          <div class="course-title">{{ course.title }}</div>
-          <div class="course-meta">
-            Преподаватель: {{ course.teacher }} <br />
-            Свободных мест: {{ course.seats }}
+        <div
+          v-if="editingId === course.id"
+          class="edit-form"
+          style="width: 100%; display: flex; flex-direction: column; gap: 10px"
+        >
+          <input
+            v-model="editForm.title"
+            class="input-field"
+            style="margin-bottom: 0"
+          />
+          <input
+            v-model="editForm.teacher"
+            class="input-field"
+            style="margin-bottom: 0"
+          />
+          <input
+            v-model.number="editForm.seats"
+            type="number"
+            class="input-field"
+            style="margin-bottom: 0"
+          />
+          <div style="display: flex; gap: 10px; margin-top: 5px">
+            <button @click="saveEdit(course.id)" class="btn-primary">
+              Сохранить
+            </button>
+            <button @click="cancelEdit" class="btn-outline">Отмена</button>
           </div>
         </div>
-        <button @click="deleteCourse(course.id)" class="btn-danger">
-          Удалить
-        </button>
+
+        <template v-else>
+          <div
+            class="course-info"
+            @click="router.push(`/courses/${course.id}`)"
+            style="cursor: pointer"
+          >
+            <div class="course-title">{{ course.title }}</div>
+            <div class="course-meta">
+              Преподаватель: {{ course.teacher }} <br />
+              Свободных мест: {{ course.seats }}
+            </div>
+          </div>
+          <div style="display: flex; gap: 10px">
+            <button @click="startEdit(course)" class="btn-outline">
+              Редактировать
+            </button>
+            <button @click="deleteCourse(course.id)" class="btn-danger">
+              Удалить
+            </button>
+          </div>
+        </template>
       </div>
       <div v-if="courses.length === 0" class="empty-state">
         Курсов пока нет. Создайте первый!
@@ -209,6 +290,8 @@ onMounted(() => {
   padding: 20px;
   border-radius: 8px;
   transition: border-color 0.2s;
+  flex-wrap: wrap;
+  gap: 15px;
 }
 
 .course-item:hover {

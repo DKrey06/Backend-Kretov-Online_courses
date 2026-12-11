@@ -28,6 +28,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+#Заголовки безопасности 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+    return response
+
 #Инициализация БД
 @app.on_event("startup")
 def on_startup():
