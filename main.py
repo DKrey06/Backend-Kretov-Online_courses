@@ -1,4 +1,6 @@
 #Основной файлик с апи 
+import os
+import requests
 from fastapi import FastAPI, HTTPException, status, Request, Depends, Response, Cookie
 import secrets
 from typing import List, Optional
@@ -399,6 +401,16 @@ def create_enrollment(course_id: int, enrollment: EnrollmentCreate, current_user
         new_id = cur.fetchone()[0]
         
         conn.commit()
+
+        #Отправляем запрос во второй сервис
+        reports_url = os.getenv("REPORTS_URL", "http://localhost:8001")
+        try:
+            res = requests.post(f"{reports_url}/generate-report", json={"student": enrollment.student, "course_id": course_id}, timeout=3)
+            res.raise_for_status()
+            print(f"[backend] Отчёт успешно запрошен у reports")
+        except requests.RequestException as e:
+            print(f"[backend] Ошибка при запросе к reports: {e}")
+            raise HTTPException(status_code=503, detail="Второй сервис недоступен")
         
         return {"id": new_id, "course_id": course_id, **enrollment.model_dump()}
     

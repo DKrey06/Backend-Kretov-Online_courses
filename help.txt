@@ -48,3 +48,8 @@ alembic downgrade -1 Откат миграции
 SET enable_seqscan = off;
 EXPLAIN ANALYZE SELECT * FROM courses WHERE title = 'Backend на FastAPI';
 SET enable_seqscan = on;
+
+Для Докера)
+
+docker compose up --build
+docker compose down -v
