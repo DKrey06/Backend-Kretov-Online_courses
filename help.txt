@@ -18,6 +18,9 @@ backcheck --lab 3 --stars
 backcheck --lab 4
 backcheck --lab 4 --stars 
 
+$env:PYTHONUTF8=1
+backcheck --lab 5 --stars
+
 Ещё флаги:
 
 Флаг	Что делает

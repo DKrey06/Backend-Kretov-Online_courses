@@ -2,7 +2,7 @@
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 
-const API_URL = "http://localhost:8000";
+const API_URL = "";
 const router = useRouter();
 
 const isLogin = ref(true);
