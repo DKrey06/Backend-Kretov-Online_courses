@@ -56,3 +56,4 @@ SET enable_seqscan = on;
 
 docker compose up --build
 docker compose down -v
+docker compose up --build -d (пересборка)

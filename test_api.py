@@ -1,10 +1,19 @@
 import pytest
 from fastapi.testclient import TestClient
-from main import app
 import os
 
 os.environ["DATABASE_URL"] = "postgresql://postgres:postgres@localhost:5432/test_db"
 os.environ["JWT_SECRET"] = "test-secret"
+os.environ["ADMIN_USERNAME"] = "admin"
+os.environ["ADMIN_PASSWORD"] = "admin-test-pass"
+
+from main import app
+from db.database import init_db
+
+@pytest.fixture(scope="session", autouse=True)
+def setup_db():
+    init_db()
+    yield
 
 client = TestClient(app)
 
