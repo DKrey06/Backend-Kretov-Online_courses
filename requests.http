@@ -232,3 +232,55 @@ X-CSRF-Token: ВСТАВЬ_СЮДА_ТОКЕН_ИЗ_COOKIE
 
 ### 5. Выйти из сессии (удаляет cookie)
 POST {{base}}/auth/logout
+
+
+
+# ЛАБА 5: DOCKER, PROXY, CACHE, BROKER
+
+# Адрес через Nginx-прокси
+@proxy = http://localhost:8080
+
+### Проверка через прокси: сервис жив
+GET {{proxy}}/health
+
+### Проверка через прокси: список курсов
+GET {{proxy}}/api/courses
+
+### Проверка кэша: первый запрос — ожидать X-Cache: MISS
+GET {{proxy}}/api/courses/stats
+
+### Проверка кэша: второй запрос — ожидать X-Cache: HIT
+GET {{proxy}}/api/courses/stats
+
+### Проверка сброса кэша: создать курс (нужен CSRF-токен из сессии)
+# Перед этим войти через /auth/session и скопировать csrf_token
+POST {{proxy}}/api/courses
+Content-Type: application/json
+Origin: http://localhost:8080
+X-CSRF-Token: ВСТАВИТЬ_СЮДА_ТОКЕН_ИЗ_COOKIE
+
+{
+  "title": "Курс для проверки кэша",
+  "teacher": "Тестов",
+  "seats": 5
+}
+
+### После создания курса снова запросить статистику — ожидать X-Cache: MISS
+GET {{proxy}}/api/courses/stats
+
+### Проверка брокера: записать студента на курс
+# Заменить ID курса на существующий (например, из списка)
+POST {{proxy}}/api/courses/1/enrollments
+Content-Type: application/json
+Origin: http://localhost:8080
+X-CSRF-Token: ВСТАВЬ_СЮДА_ТОКЕН_ИЗ_COOKIE
+
+{
+  "student": "Петров Иван",
+  "email": "petrov@example.com",
+  "enrolled_at": "2026-12-15"
+}
+
+### Проверка логов notifier (выполнить в терминале)
+# docker compose logs notifier
+# Там должна быть строка: [notifier] Получено событие: {'course_id': ..., 'student': '...'}
