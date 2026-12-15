@@ -15,11 +15,23 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    restart: always
+
   reports:
     build: ./reports_service
     ports:
       - "8001:8001"
     restart: always
+
+  notifier:
+    build: ./notifier_service
+    restart: always
+    depends_on:
+      - redis
 
   backend:
     build: .
@@ -29,12 +41,15 @@ services:
       - ADMIN_USERNAME=${ADMIN_USERNAME}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
       - REPORTS_URL=http://reports:8001
+      - REDIS_URL=redis://redis:6379/0
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
       reports:
+        condition: service_started
+      redis:
         condition: service_started
 
   frontend:

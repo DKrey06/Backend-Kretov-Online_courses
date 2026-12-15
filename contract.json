@@ -52,5 +52,17 @@
     "trigger": { "method": "POST", "path": "/api/courses/{id}/enrollments", "body": { "student": "Иванов", "enrolled_at": "2026-10-01" } },
     "expect_when_down": [502, 503, 504]
   },
-  "proxy_url": "http://localhost:8080"
+  "proxy_url": "http://localhost:8080",
+  "cache": {
+    "path": "/api/courses/stats",
+    "header": "X-Cache"
+  },
+  "broker": {
+    "consumer": "notifier",
+    "trigger": {
+      "method": "POST",
+      "path": "/api/courses/{id}/enrollments",
+      "body": { "student": "bc-{tag}", "enrolled_at": "2026-10-01" }
+    }
+  }
 }
