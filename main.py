@@ -1,8 +1,10 @@
 #Основной файлик с апи 
+import os
+import requests
 from fastapi import FastAPI, HTTPException, status, Request, Depends, Response, Cookie
 import secrets
 from typing import List, Optional
-
+from cache import get_cache, set_cache, invalidate_cache, CACHE_KEY_STATS
 from models import CourseCreate, CourseUpdate, CourseResponse, EnrollmentCreate, EnrollmentResponse
 from models import UserCreate, UserResponse
 from auth import (
@@ -18,12 +20,18 @@ import time
 
 from db.database import get_db_connection, init_db
 
+import redis
+import json
+
 app = FastAPI(title="API Онлайн-курсов")
+
+REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
+redis_client = redis.from_url(REDIS_URL, decode_responses=True)
 
 #Настройка CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=["http://localhost:5173", "http://localhost:8080"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -175,7 +183,7 @@ def verify_csrf(request: Request, csrf_token: str = Cookie(None)):
 
     origin = request.headers.get("origin")
     #Если Origin чужой (не наш фронтенд и не наш бэкенд) — это CSRF-атака
-    if origin and origin not in ["http://localhost:5173", "http://localhost:8000"]:
+    if origin and origin not in ["http://localhost:5173", "http://localhost:8000", "http://localhost:8080"]:
         header_token = request.headers.get("X-CSRF-Token")
         if not header_token or not csrf_token or header_token != csrf_token:
             raise HTTPException(status_code=403, detail="CSRF-токен недействителен или отсутствует")
@@ -192,6 +200,7 @@ def create_course(course: CourseCreate, current_user: dict = Depends(get_current
     )
     new_id = cur.fetchone()[0]
     conn.commit()
+    invalidate_cache()
     cur.close()
     conn.close()
     return {"id": new_id, "owner_id": current_user["id"], **course.model_dump()} 
@@ -227,7 +236,13 @@ teacher: Optional[str] = None):
     return [{"id": r[0], "title": r[1], "teacher": r[2], "seats": r[3], "owner_id": r[4]} for r in rows]
 
 @app.get("/api/courses/stats")
-def get_course_stats():
+def get_course_stats(response: Response):
+    #Пробуем взять из кэша
+    cached = get_cache(CACHE_KEY_STATS)
+    if cached is not None:
+        response.headers["X-Cache"] = "HIT"
+        return cached
+    
     conn = get_db_connection()
     cur = conn.cursor()
     
@@ -254,7 +269,9 @@ def get_course_stats():
             "enrolled": enrolled,
             "fill_percent": percent
         })
-        
+
+    set_cache(CACHE_KEY_STATS, stats)
+    response.headers["X-Cache"] = "MISS"
     return stats
 
 @app.get("/api/courses/{course_id}", response_model=CourseResponse)
@@ -295,6 +312,7 @@ def update_course_put(course_id: int, course_data: CourseCreate, current_user: d
     )
     updated = cur.fetchone()
     conn.commit()
+    invalidate_cache()
     cur.close()
     conn.close()
     
@@ -333,6 +351,7 @@ def update_course_patch(course_id: int, course_update: CourseUpdate, current_use
     cur.execute(query, tuple(values))
     updated = cur.fetchone()
     conn.commit()
+    invalidate_cache()
     cur.close()
     conn.close()
     
@@ -360,6 +379,7 @@ def delete_course(course_id: int, current_user: dict = Depends(get_current_user)
     cur.execute("DELETE FROM courses WHERE id = %s RETURNING id", (course_id,))
     deleted = cur.fetchone()
     conn.commit()
+    invalidate_cache()
     cur.close()
     conn.close()
     
@@ -399,6 +419,23 @@ def create_enrollment(course_id: int, enrollment: EnrollmentCreate, current_user
         new_id = cur.fetchone()[0]
         
         conn.commit()
+        invalidate_cache()
+        try:
+            event = {"course_id": str(course_id), "student": enrollment.student}
+            redis_client.xadd("enrollments", event)
+            print(f"[backend] Событие отправлено в stream: {event}")
+        except Exception as e:
+            print(f"[backend] Ошибка отправки события: {e}")
+
+        #Отправляем запрос во второй сервис
+        reports_url = os.getenv("REPORTS_URL", "http://localhost:8001")
+        try:
+            res = requests.post(f"{reports_url}/generate-report", json={"student": enrollment.student, "course_id": course_id}, timeout=3)
+            res.raise_for_status()
+            print(f"[backend] Отчёт успешно запрошен у reports")
+        except requests.RequestException as e:
+            print(f"[backend] Ошибка при запросе к reports: {e}")
+            raise HTTPException(status_code=503, detail="Второй сервис недоступен")
         
         return {"id": new_id, "course_id": course_id, **enrollment.model_dump()}
     

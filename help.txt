@@ -18,6 +18,9 @@ backcheck --lab 3 --stars
 backcheck --lab 4
 backcheck --lab 4 --stars 
 
+$env:PYTHONUTF8=1
+backcheck --lab 5 --stars
+
 Ещё флаги:
 
 Флаг	Что делает
@@ -48,3 +51,9 @@ alembic downgrade -1 Откат миграции
 SET enable_seqscan = off;
 EXPLAIN ANALYZE SELECT * FROM courses WHERE title = 'Backend на FastAPI';
 SET enable_seqscan = on;
+
+Для Докера)
+
+docker compose up --build
+docker compose down -v
+docker compose up --build -d (пересборка)
