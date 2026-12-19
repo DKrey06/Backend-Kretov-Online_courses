@@ -1,5 +1,6 @@
 #Основной файлик с апи 
-from fastapi import FastAPI, HTTPException, status, Request, Depends
+from fastapi import FastAPI, HTTPException, status, Request, Depends, Response, Cookie
+import secrets
 from typing import List, Optional
 
 from models import CourseCreate, CourseUpdate, CourseResponse, EnrollmentCreate, EnrollmentResponse
@@ -11,12 +12,30 @@ from auth import (
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 
 import time
 
 from db.database import get_db_connection, init_db
 
 app = FastAPI(title="API Онлайн-курсов")
+
+#Настройка CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+#Заголовки безопасности 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+    return response
 
 #Инициализация БД
 @app.on_event("startup")
@@ -102,12 +121,68 @@ def login(user: UserCreate):
     token = create_access_token(user_id=row[0], username=row[1])
     return {"access_token": token}
 
+@app.post("/auth/session")
+def login_session(user: UserCreate, response: Response):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT id, username, hashed_password FROM users WHERE username = %s", (user.username,))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+
+    if not row or not verify_password(user.password, row[2]):
+        raise HTTPException(status_code=401, detail="Неверное имя пользователя или пароль")
+
+    #Создаём JWT
+    token = create_access_token(user_id=row[0], username=row[1])
+    #Генерируем CSRF-токен
+    csrf_token = secrets.token_hex(32)
+
+    #Ставим HttpOnly cookie с JWT
+    response.set_cookie(
+        key="access_token", 
+        value=token, 
+        httponly=True, 
+        samesite="Lax",
+        secure=False
+    )
+    #Ставим НЕ HttpOnly cookie с CSRF-токеном, чтобы фронтенд мог его прочитать
+    response.set_cookie(
+        key="csrf_token", 
+        value=csrf_token, 
+        httponly=False, 
+        samesite="Lax"
+    )
+
+    return {"message": "Успешный вход", "csrf_token": csrf_token}
+
+@app.post("/auth/logout")
+def logout(response: Response):
+    response.delete_cookie("access_token")
+    response.delete_cookie("csrf_token")
+    return {"message": "Выход выполнен"}
+
 @app.get("/auth/me", response_model=UserResponse)
 def get_me(current_user: dict = Depends(get_current_user)):
     return current_user
 
+def verify_csrf(request: Request, csrf_token: str = Cookie(None)):
+    if request.method not in ["POST", "PUT", "PATCH", "DELETE"]:
+        return
+    
+    if request.url.path in ["/auth/login", "/auth/session", "/auth/register", "/auth/logout"]:
+        return
+
+    origin = request.headers.get("origin")
+    #Если Origin чужой (не наш фронтенд и не наш бэкенд) — это CSRF-атака
+    if origin and origin not in ["http://localhost:5173", "http://localhost:8000"]:
+        header_token = request.headers.get("X-CSRF-Token")
+        if not header_token or not csrf_token or header_token != csrf_token:
+            raise HTTPException(status_code=403, detail="CSRF-токен недействителен или отсутствует")
+    #Если Origin наш или его нет (запросы из requests.http), пропускаем для базы
+
 #Курсы
-@app.post("/api/courses", response_model=CourseResponse, status_code=status.HTTP_201_CREATED)
+@app.post("/api/courses", response_model=CourseResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(verify_csrf)])
 def create_course(course: CourseCreate, current_user: dict = Depends(get_current_user)):
     conn = get_db_connection()
     cur = conn.cursor()
@@ -197,7 +272,7 @@ def get_course(course_id: int):
         
     return {"id": row[0], "title": row[1], "teacher": row[2], "seats": row[3], "owner_id": row[4]}
 
-@app.put("/api/courses/{course_id}", response_model=CourseResponse)
+@app.put("/api/courses/{course_id}", response_model=CourseResponse, dependencies=[Depends(verify_csrf)])
 def update_course_put(course_id: int, course_data: CourseCreate, current_user: dict = Depends(get_current_user)):
     conn = get_db_connection()
     cur = conn.cursor()
@@ -228,7 +303,7 @@ def update_course_put(course_id: int, course_data: CourseCreate, current_user: d
         
     return {"id": course_id, "owner_id": row[0], **course_data.model_dump()}
 
-@app.patch("/api/courses/{course_id}", response_model=CourseResponse)
+@app.patch("/api/courses/{course_id}", response_model=CourseResponse, dependencies=[Depends(verify_csrf)])
 def update_course_patch(course_id: int, course_update: CourseUpdate, current_user: dict = Depends(get_current_user)):
     update_data = course_update.model_dump(exclude_unset=True)
 
@@ -266,7 +341,7 @@ def update_course_patch(course_id: int, course_update: CourseUpdate, current_use
         
     return {"id": updated[0], "title": updated[1], "teacher": updated[2], "seats": updated[3], "owner_id": updated[4]}
 
-@app.delete("/api/courses/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
+@app.delete("/api/courses/{course_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(verify_csrf)])
 def delete_course(course_id: int, current_user: dict = Depends(get_current_user)):
     conn = get_db_connection()
     cur = conn.cursor()
@@ -293,7 +368,7 @@ def delete_course(course_id: int, current_user: dict = Depends(get_current_user)
     return
 
 
-@app.post("/api/courses/{course_id}/enrollments", response_model=EnrollmentResponse, status_code=status.HTTP_201_CREATED)
+@app.post("/api/courses/{course_id}/enrollments", response_model=EnrollmentResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(verify_csrf)])
 def create_enrollment(course_id: int, enrollment: EnrollmentCreate, current_user: dict = Depends(get_current_user)):
     conn = get_db_connection()
     cur = conn.cursor()

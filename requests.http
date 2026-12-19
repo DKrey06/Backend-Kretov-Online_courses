@@ -5,7 +5,7 @@
 @base = http://localhost:8000
 
 # Вставить сюда токен, полученный из логина (без кавычек)
-@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidXNlcm5hbWUiOiJ0ZXN0dXNlciIsImV4cCI6MTc5NjM2MjE5M30.JZ37Uu-ozpoO5BEFl75tSGqUhfB0p7ZdGgkkhUqM88c
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2NSIsInVzZXJuYW1lIjoidGVzdHVzZXIxMiIsImV4cCI6MTc5NjQ0NDk4NH0.mMc5oTxsog7vsbAqXjTlfzrCkpNASb-fsrcmxsfnORk
 
 ### Сервис жив?
 GET {{base}}/health
@@ -82,14 +82,17 @@ Content-Type: application/json
 ### Поиск по названию без учёта регистра
 GET {{base}}/api/courses?q=дифференциальные
 
-#ЛАБА 3: АВТОРИЗАЦИЯ (JWT)
+
+# ==========================================
+# ЛАБА 3: АВТОРИЗАЦИЯ (JWT)
+# ==========================================
 
 ### Зарегистрировать нового пользователя
 POST {{base}}/auth/register
 Content-Type: application/json
 
 {
-  "username": "testuser",
+  "username": "testuser12",
   "password": "secret123"
 }
 
@@ -99,7 +102,7 @@ POST {{base}}/auth/login
 Content-Type: application/json
 
 {
-  "username": "testuser",
+  "username": "testuser12",
   "password": "secret123"
 }
 
@@ -113,13 +116,12 @@ Content-Type: application/json
 Authorization: Bearer {{token}}
 
 {
-  "title": "Курс от testuser",
+  "title": "Курс от testuser1",
   "teacher": "Петров",
   "seats": 10
 }
 
 ### Попытаться изменить чужой курс — ожидать 403
-# Заменить ID на курс, созданный другим пользователем
 PATCH {{base}}/api/courses/1
 Content-Type: application/json
 Authorization: Bearer {{token}}
@@ -131,7 +133,7 @@ POST {{base}}/auth/login
 Content-Type: application/json
 
 {
-  "username": "testuser",
+  "username": "testuser1",
   "password": "wrongpassword"
 }
 
@@ -139,10 +141,15 @@ Content-Type: application/json
 GET {{base}}/auth/me
 Authorization: Bearer fake.token.here
 
+
+# ==========================================
 # ЛАБА 3: ВТОРАЯ ЗВЕЗДА (ADMIN + RATE LIMIT)
+# ==========================================
+
+# Вставить сюда токен админа
+@admin_token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1MiIsInVzZXJuYW1lIjoiYWRtaW4iLCJleHAiOjE3OTY0NDUwMzR9.c35oAgZHEMxsgqB81pI0_x0vKxsucnsDMIQMtPP_GXo
 
 ### Войти под админом
-# Скопировать access_token из ответа и вставить в @admin_token ниже
 POST {{base}}/auth/login
 Content-Type: application/json
 
@@ -150,9 +157,6 @@ Content-Type: application/json
   "username": "admin",
   "password": "admin-test-pass"
 }
-
-# Вставить сюда токен админа
-@admin_token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ### Админ создаёт курс
 POST {{base}}/api/courses
@@ -166,7 +170,6 @@ Authorization: Bearer {{admin_token}}
 }
 
 ### Админ меняет чужой курс — ожидать 200
-# Заменить ID на курс, созданный другим пользователем
 PATCH {{base}}/api/courses/1
 Content-Type: application/json
 Authorization: Bearer {{admin_token}}
@@ -178,7 +181,6 @@ DELETE {{base}}/api/courses/2
 Authorization: Bearer {{admin_token}}
 
 ### Проверить лимит попыток — ожидать 429
-# Отправить несколько раз подряд с неверным паролем
 POST {{base}}/auth/login
 Content-Type: application/json
 
@@ -186,3 +188,47 @@ Content-Type: application/json
   "username": "testuser",
   "password": "wrongpassword"
 }
+
+# ЛАБА 4: COOKIE + CSRF (ЗВЕЗДА 2, вариант А)
+
+### 1. Войти через сессию (ставит HttpOnly cookie)
+# В ответе сервер пришлёт cookie. В REST Client они автоматически сохранятся.
+POST {{base}}/auth/session
+Content-Type: application/json
+
+{
+  "username": "testuser12",
+  "password": "secret123"
+}
+
+### 2. Проверить свою сессию (без Bearer-токена, только через cookie)
+GET {{base}}/auth/me
+
+### 3. Создать курс через cookie (БЕЗ CSRF-токена) — ожидать 403
+# Это имитация CSRF-атаки с чужого сайта. Сервер должен заблокировать.
+POST {{base}}/api/courses
+Content-Type: application/json
+Origin: http://evil.com
+
+{
+  "title": "Хакерский курс",
+  "teacher": "Хакер",
+  "seats": 1
+}
+
+### 4. Создать курс через cookie (С CSRF-токеном) — ожидать 201
+# ВАЖНО: скопировать csrf_token из ответа на запрос "1. Войти через сессию"
+# и вставить сюда в заголовок X-CSRF-Token (без кавычек).
+POST {{base}}/api/courses
+Content-Type: application/json
+Origin: http://localhost:5173
+X-CSRF-Token: ВСТАВЬ_СЮДА_ТОКЕН_ИЗ_COOKIE
+
+{
+  "title": "Курс через сессию",
+  "teacher": "Сессионный",
+  "seats": 10
+}
+
+### 5. Выйти из сессии (удаляет cookie)
+POST {{base}}/auth/logout
